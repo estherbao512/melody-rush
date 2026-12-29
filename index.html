@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>MelodyRush — Game Nghe Nhạc Đoán Tên Bài Hát</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="vfx.css" />
+</head>
+<body>
+  <!-- Ambient Background -->
+  <div class="bg-ambient" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="brand" id="brandLogo" role="button" tabindex="0" aria-label="Về trang chủ">
+      <div class="brand-icon" aria-hidden="true">🎵</div>
+      <div class="brand-text">
+        <span class="brand-name">Melody<span>Rush</span></span>
+        <span class="brand-sub">Đoán nhạc Việt &amp; Quốc tế</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="volume-control" id="volumeControl" title="Âm lượng nhạc">
+        <button type="button" class="icon-btn" id="btnMute" aria-label="Tắt/Bật âm thanh">🔊</button>
+        <input type="range" id="volumeSlider" min="0" max="100" value="75" aria-label="Điều chỉnh âm lượng" />
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnHowToPlay">❓ Cách chơi</button>
+    </div>
+  </header>
+
+  <!-- Floating Toast Container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Floating Reactions Layer -->
+  <div class="reactions-layer" id="reactionsLayer" aria-hidden="true"></div>
+
+  <main class="app-shell">
+    <!-- ==================== SCREEN 1: HOME ==================== -->
+    <section class="screen active" id="screenHome" aria-label="Trang chủ">
+      <div class="hero">
+        <div class="hero-badge">🎧 Không giới hạn thể loại • Chơi chung real-time</div>
+        <h1>Nghe giai điệu,<br /><span>đoán chuẩn bài hit!</span></h1>
+        <p class="hero-desc">
+          Thử tài "thánh nghe nhạc" với kho hit Việt Nam (V-Pop, Indie, Rap Việt, Ballad) và
+          nhạc Quốc tế (US-UK, K-Pop, J-Pop, EDM, Rock) — hoặc tự nhập bất kỳ nghệ sĩ, thể loại nào bạn thích!
+        </p>
+      </div>
+
+      <div class="home-grid">
+        <!-- Profile Card -->
+        <div class="card profile-card">
+          <div class="card-header">
+            <h2>👤 Hồ sơ người chơi</h2>
+          </div>
+
+          <div class="field">
+            <label for="inputPlayerName">Tên hiển thị của bạn</label>
+            <input
+              type="text"
+              id="inputPlayerName"
+              maxlength="18"
+              placeholder="VD: Minh Anh, Tùng Núi..."
+              autocomplete="nickname"
+            />
+          </div>
+
+          <div class="field">
+            <label>Chọn avatar</label>
+            <div class="avatar-picker" id="avatarPicker" role="radiogroup" aria-label="Chọn avatar">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <div class="stats-mini" id="personalStats">
+            <div class="stat-pill">
+              <span class="stat-label">Kỷ lục cá nhân</span>
+              <strong id="bestScoreValue">0</strong>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-label">Ván đã chơi</span>
+              <strong id="gamesPlayedValue">0</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Play Modes Card -->
+        <div class="card modes-card">
+          <div class="card-header">
+            <h2>🎮 Chọn chế độ chơi</h2>
+          </div>
+
+          <div class="mode-actions">
+            <!-- Solo -->
+            <button type="button" class="mode-btn mode-solo" id="btnStartSolo">
+              <div class="mode-icon">🎧</div>
+              <div class="mode-info">
+                <strong>Chơi một mình (Solo)</strong>
+                <span>Luyện tai nghe nhạc, chọn chủ đề tùy thích và phá kỷ lục điểm số</span>
+              </div>
+              <span class="mode-arrow">→</span>
+            </button>
+
+            <!-- Create Room -->
+            <button type="button" class="mode-btn mode-create" id="btnCreateRoom">
+              <div class="mode-icon">👑</div>
+              <div class="mode-info">
+                <strong>Tạo phòng chơi chung</strong>
+                <span>Tạo mã phòng riêng, mời bạn bè vào so tài đoán nhạc trực tiếp</span>
+              </div>
+              <span class="mode-arrow">→</span>
+            </button>
+
+            <!-- Join Room -->
+            <div class="join-box">
+              <div class="join-header">
+                <span class="join-icon">🚀</span>
+                <strong>Vào phòng bạn bè</strong>
+              </div>
+              <form class="join-form" id="formJoinRoom">
+                <input
+                  type="text"
+                  id="inputRoomCode"
+                  maxlength="6"
+                  placeholder="Nhập mã 6 ký tự (VD: VN84K2)"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="submit" class="btn btn-primary" id="btnJoinRoom">Vào phòng</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN 2: LOBBY ==================== -->
+    <section class="screen" id="screenLobby" aria-label="Phòng chờ">
+      <div class="lobby-topbar">
+        <button type="button" class="btn btn-ghost btn-sm" id="btnLeaveLobby">← Rời phòng</button>
+
+        <div class="room-code-banner" id="roomCodeBanner">
+          <span class="room-code-label">MÃ PHÒNG</span>
+          <strong class="room-code-value" id="lobbyRoomCode">------</strong>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnCopyCode">📋 Chép mã</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnCopyLink">🔗 Link mời</button>
+        </div>
+
+        <div class="lobby-role-badge" id="lobbyRoleBadge">👑 Chủ phòng</div>
+      </div>
+
+      <div class="lobby-grid">
+        <!-- Left: Settings -->
+        <div class="card lobby-settings">
+          <div class="card-header">
+            <h2>⚙️ Cài đặt trận đấu</h2>
+            <span class="hint-text" id="settingsHint">Chủ phòng có thể tùy chỉnh</span>
+          </div>
+
+          <div class="field">
+            <label>Chủ đề âm nhạc</label>
+            <div class="category-grid" id="categoryGrid">
+              <button type="button" class="cat-chip active" data-cat="all">
+                <span>🌍</span> Tất cả (1.500 bài)
+              </button>
+              <button type="button" class="cat-chip" data-cat="vn">
+                <span>🇻🇳</span> Nhạc Việt Nam (1.000)
+              </button>
+              <button type="button" class="cat-chip" data-cat="intl">
+                <span>🌎</span> Hit Quốc tế US-UK
+              </button>
+              <button type="button" class="cat-chip" data-cat="kpop">
+                <span>🇰🇷</span> K-Pop (BTS • BP • BB)
+              </button>
+              <button type="button" class="cat-chip" data-cat="vn_rap_indie">
+                <span>🔥</span> Rap &amp; Indie Việt
+              </button>
+              <button type="button" class="cat-chip" data-cat="vn_ballad_old">
+                <span>💔</span> Ballad &amp; Nhạc Xưa VN
+              </button>
+              <button type="button" class="cat-chip" data-cat="intl_edm_rock">
+                <span>⚡</span> EDM &amp; Rock Quốc tế
+              </button>
+              <button type="button" class="cat-chip" data-cat="era_80s_90s">
+                <span>📼</span> Thập niên 80s – 90s
+              </button>
+              <button type="button" class="cat-chip" data-cat="era_2000s">
+                <span>💿</span> Thập niên 2000s
+              </button>
+              <button type="button" class="cat-chip" data-cat="era_2010s">
+                <span>🎧</span> Thập niên 2010s
+              </button>
+              <button type="button" class="cat-chip" data-cat="era_2020s">
+                <span>✨</span> Thập niên 2020s
+              </button>
+              <button type="button" class="cat-chip cat-chip-wide" data-cat="custom">
+                <span>🔍</span> Chủ đề tự do (Nhập bất kỳ ca sĩ / thể loại nào!)
+              </button>
+            </div>
+          </div>
+
+          <div class="field custom-query-box hidden" id="customQueryBox">
+            <label for="inputCustomQuery">Nhập nghệ sĩ, thể loại hoặc từ khóa (ngăn cách bằng dấu phẩy)</label>
+            <input
+              type="text"
+              id="inputCustomQuery"
+              placeholder="VD: Sơn Tùng, Bolero, Anime, Taylor Swift, Rap Việt..."
+            />
+            <div class="quick-tags" id="quickTags">
+              <button type="button" class="tag-pill" data-q="Sơn Tùng M-TP, Đen Vâu, Vũ.">V-Pop &amp; Indie</button>
+              <button type="button" class="tag-pill" data-q="Bolero, Nhạc Trữ Tình">Bolero</button>
+              <button type="button" class="tag-pill" data-q="Rap Việt, HIEUTHUHAI, Low G, tlinh">Rap Việt</button>
+              <button type="button" class="tag-pill" data-q="Anime Opening, YOASOBI, LiSA">Anime OST</button>
+              <button type="button" class="tag-pill" data-q="Rock, Queen, Linkin Park, Coldplay">Rock</button>
+              <button type="button" class="tag-pill" data-q="EDM, Avicii, Alan Walker, Calvin Harris">EDM</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="field">
+              <label for="selectGameMode">Kiểu câu hỏi</label>
+              <select id="selectGameMode">
+                <option value="mixed" selected>🎲 Hỗn hợp 4 kiểu (Đa dạng)</option>
+                <option value="mcq">🎯 Trắc nghiệm (4 đáp án)</option>
+                <option value="fill_lyric">📝 Điền từ vào lời bài hát</option>
+                <option value="type_title">⌨️ Tự gõ tên bài hát</option>
+                <option value="guess_artist">🎤 Nghe nhạc đoán tên ca sĩ</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="inputRounds">Số vòng chơi (1 – 100)</label>
+              <div class="rounds-input-wrap">
+                <input
+                  type="number"
+                  id="inputRounds"
+                  min="1"
+                  max="100"
+                  value="10"
+                  inputmode="numeric"
+                />
+                <div class="rounds-presets" id="roundsPresets">
+                  <button type="button" class="preset-pill" data-r="5">5</button>
+                  <button type="button" class="preset-pill" data-r="10">10</button>
+                  <button type="button" class="preset-pill" data-r="20">20</button>
+                  <button type="button" class="preset-pill" data-r="50">50</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="selectDuration">Thời gian / vòng</label>
+              <select id="selectDuration">
+                <option value="15">15 giây (Gắt)</option>
+                <option value="20" selected>20 giây (Chuẩn)</option>
+                <option value="30">30 giây (Thư giãn)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="lobby-start-area">
+            <button type="button" class="btn btn-primary btn-lg btn-full" id="btnStartGame">
+              🚀 Bắt đầu chơi ngay!
+            </button>
+            <div class="loading-bar hidden" id="lobbyLoading">
+              <div class="loading-spinner"></div>
+              <span id="lobbyLoadingText">Đang tải danh sách nhạc...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Players & Chat -->
+        <div class="card lobby-social">
+          <div class="card-header">
+            <h2>👥 Người chơi (<span id="lobbyPlayerCount">1</span>)</h2>
+          </div>
+
+          <ul class="player-list" id="lobbyPlayerList">
+            <!-- Populated by JS -->
+          </ul>
+
+          <div class="chat-section" id="lobbyChatSection">
+            <div class="chat-header">
+              <span>💬 Trò chuyện phòng</span>
+              <div class="quick-reacts">
+                <button type="button" class="react-btn" data-emoji="🔥" title="Cháy quá!">🔥</button>
+                <button type="button" class="react-btn" data-emoji="🎵" title="Lên nhạc!">🎵</button>
+                <button type="button" class="react-btn" data-emoji="😂" title="Haha">😂</button>
+                <button type="button" class="react-btn" data-emoji="👏" title="Hay quá!">👏</button>
+              </div>
+            </div>
+            <div class="chat-messages" id="chatMessages"></div>
+            <form class="chat-form" id="formChat">
+              <input type="text" id="inputChat" maxlength="120" placeholder="Nhắn gì đó cho cả phòng..." autocomplete="off" />
+              <button type="submit" class="btn btn-secondary btn-sm">Gửi</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN 3: GAMEPLAY ==================== -->
+    <section class="screen" id="screenGame" aria-label="Đang chơi">
+      <div class="game-topbar">
+        <div class="round-pill">
+          <span>Vòng</span>
+          <strong id="gameRoundCounter">1 / 10</strong>
+        </div>
+        <div class="genre-pill" id="gameGenrePill">🎵 Đang phát nhạc...</div>
+        <div class="game-topbar-right">
+          <div class="streak-pill hidden" id="myStreakPill">🔥 Combo x2</div>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnLeaveGame">Thoát</button>
+        </div>
+      </div>
+
+      <!-- SongTrivia-style Round Progress Dots -->
+      <div class="round-dots" id="roundDots" aria-label="Tiến độ các vòng"></div>
+
+      <div class="game-layout">
+        <!-- Main Stage -->
+        <div class="card game-stage">
+          <!-- Question Type Pill -->
+          <div class="question-type-banner" id="questionTypeBanner">
+            🎯 Trắc nghiệm: Chọn tên bài hát đúng
+          </div>
+
+          <!-- 16:9 YouTube Thumbnail & Animated Live Concert Stage -->
+          <div class="stage-visual">
+            <div class="stage-screen" id="stageScreen">
+              <!-- Crisp 16:9 Artwork / Thumbnail Backdrop (visible immediately, gentle cinema motion if no clip) -->
+              <img class="stage-thumb" id="stageThumb" alt="Ảnh bìa bài hát" />
+
+              <!-- Native HTML5 HD Music Video Clip (works on file://, http://, https:// — plays LIVE while guessing!) -->
+              <video
+                id="stageVideo"
+                class="stage-video hidden"
+                muted
+                autoplay
+                playsinline
+                loop
+                preload="auto"
+              ></video>
+
+              <!-- Secondary YouTube IFrame Clip Fallback (used on http/https when iTunes has no MV) -->
+              <div class="stage-video-wrap hidden" id="stageVideoWrap" aria-hidden="true">
+                <iframe
+                  id="stageVideoFrame"
+                  title="Video sân khấu bài hát"
+                  allow="autoplay; encrypted-media; picture-in-picture"
+                  referrerpolicy="strict-origin-when-cross-origin"
+                ></iframe>
+              </div>
+
+              <div class="stage-vignette"></div>
+
+              <!-- Top HUD inside Stage Screen -->
+              <div class="stage-hud-top">
+                <div class="stage-hud-left">
+                  <div class="live-badge" id="liveBadge">
+                    <span class="live-dot"></span>
+                    <span id="liveBadgeText">LIVE STAGE</span>
+                  </div>
+                  <div class="potential-pts-pill" id="potentialPtsPill" title="Điểm thưởng hiện tại nếu đoán đúng ngay">
+                    ⚡ +1000 đ
+                  </div>
+                </div>
+
+                <!-- Compact Circular Timer -->
+                <div class="stage-timer">
+                  <svg class="timer-ring-sm" viewBox="0 0 64 64" aria-hidden="true">
+                    <circle class="timer-ring-bg" cx="32" cy="32" r="27" />
+                    <circle class="timer-ring-progress" id="timerRingProgress" cx="32" cy="32" r="27" />
+                  </svg>
+                  <span class="timer-num" id="timerText">20</span>
+                </div>
+              </div>
+
+              <!-- Bottom HUD: Visualizer + YouTube Progress Bar -->
+              <div class="stage-hud-bottom">
+                <div class="visualizer" id="visualizer" aria-hidden="true"></div>
+                <div class="yt-progress-track">
+                  <div class="yt-progress-fill" id="ytProgressFill"></div>
+                </div>
+              </div>
+
+              <!-- Revealed MV Link Badge -->
+              <a class="yt-watch-btn hidden" id="btnWatchYt" href="#" target="_blank" rel="noopener noreferrer">
+                ▶ Xem MV trên YouTube
+              </a>
+            </div>
+
+            <!-- Autoplay Unblock Helper -->
+            <button type="button" class="btn btn-accent btn-sm hidden" id="btnManualPlay">
+              ▶️ Bấm để bật âm thanh
+            </button>
+
+            <!-- Localhost Video Tip (only shown if opened via file://) -->
+            <div class="file-protocol-tip hidden" id="fileProtocolTip">
+              💡 Đang mở file trực tiếp nên YouTube chặn phát clip nhúng. Hãy chạy file <code>play.bat</code> trong thư mục game để xem video MV/sân khấu chạy trực tiếp nhé!
+            </div>
+
+            <!-- Karaoke Lyric Fill-in-the-Blank Card -->
+            <div class="lyric-card hidden" id="lyricCard">
+              <div class="lyric-card-label">🎤 Điền từ còn thiếu vào lời bài hát:</div>
+              <p class="lyric-quote" id="lyricQuote"></p>
+              <div class="lyric-meta" id="lyricMeta"></div>
+            </div>
+
+            <!-- Reveal Info (shown after round ends) -->
+            <div class="reveal-info hidden" id="revealInfo">
+              <div class="reveal-tag" id="revealGenreTag">V-Pop</div>
+              <h2 class="reveal-title" id="revealTitle">Tên bài hát</h2>
+              <p class="reveal-artist" id="revealArtist">Ca sĩ</p>
+            </div>
+          </div>
+
+          <!-- Feedback Banner -->
+          <div class="feedback-banner hidden" id="feedbackBanner" role="status" aria-live="polite"></div>
+
+          <!-- MCQ Answer Grid + SongTrivia 50/50 Lifeline -->
+          <div class="mcq-wrapper" id="mcqWrapper">
+            <div class="mcq-grid" id="mcqGrid">
+              <!-- 4 choice buttons generated by JS -->
+            </div>
+            <div class="mcq-lifeline-bar" id="mcqLifelineBar">
+              <button type="button" class="btn btn-secondary btn-xs" id="btnFiftyFifty">
+                ✂️ 50/50 — Loại 2 đáp án sai (<span id="fiftyFiftyLeft">2</span>)
+              </button>
+            </div>
+          </div>
+
+          <!-- Typing Answer Area (used for fill_lyric, type_title, guess_artist — unlimited guesses!) -->
+          <div class="typing-area hidden" id="typingArea">
+            <form class="typing-form" id="formTyping">
+              <input
+                type="text"
+                id="inputGuess"
+                placeholder="Nhập câu trả lời của bạn..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button type="submit" class="btn btn-primary" id="btnSubmitGuess">Gửi đáp án!</button>
+            </form>
+            <div class="wrong-guesses hidden" id="wrongGuessesList"></div>
+            <div class="typing-helpers">
+              <div class="typing-helper-btns">
+                <button type="button" class="btn btn-ghost btn-xs" id="btnHint">
+                  💡 Gợi ý (-20% điểm)
+                </button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnGiveUp">
+                  🏳️ Bỏ cuộc
+                </button>
+              </div>
+              <span class="hint-output" id="hintOutput"></span>
+            </div>
+            <div class="multi-guess-note">✨ Dạng điền được đoán nhiều lần thoải mái cho đến khi hết giờ!</div>
+          </div>
+
+          <!-- Next Round Button (Host / Solo during reveal) -->
+          <div class="next-round-bar hidden" id="nextRoundBar">
+            <span id="nextRoundCountdown">Chuyển vòng tiếp theo sau 4s...</span>
+            <button type="button" class="btn btn-primary btn-sm" id="btnNextRound">Vòng tiếp theo →</button>
+          </div>
+        </div>
+
+        <!-- Live Scoreboard Sidebar -->
+        <aside class="card scoreboard-card">
+          <div class="card-header">
+            <h2>🏆 Bảng xếp hạng</h2>
+          </div>
+          <ul class="scoreboard-list" id="scoreboardList">
+            <!-- Populated by JS -->
+          </ul>
+
+          <div class="game-reacts">
+            <span class="game-reacts-label">Thả cảm xúc:</span>
+            <div class="quick-reacts">
+              <button type="button" class="react-btn" data-emoji="🔥">🔥</button>
+              <button type="button" class="react-btn" data-emoji="🎵">🎵</button>
+              <button type="button" class="react-btn" data-emoji="🤯">🤯</button>
+              <button type="button" class="react-btn" data-emoji="😂">😂</button>
+              <button type="button" class="react-btn" data-emoji="❤️">❤️</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN 4: RESULTS / PODIUM ==================== -->
+    <section class="screen" id="screenResults" aria-label="Kết quả trận đấu">
+      <div class="results-header">
+        <div class="hero-badge">🎉 Trận đấu kết thúc!</div>
+        <h1>Bảng Vinh Danh</h1>
+      </div>
+
+      <!-- Top 3 Podium -->
+      <div class="podium" id="resultsPodium">
+        <!-- Populated by JS -->
+      </div>
+
+      <div class="results-grid">
+        <!-- Full Standings -->
+        <div class="card">
+          <div class="card-header">
+            <h2>📊 Chi tiết điểm số</h2>
+          </div>
+          <ul class="final-standings" id="finalStandings"></ul>
+
+          <div class="results-actions">
+            <button type="button" class="btn btn-primary btn-lg" id="btnPlayAgain">🔄 Chơi ván mới</button>
+            <button type="button" class="btn btn-ghost btn-lg" id="btnBackHome">🏠 Về trang chủ</button>
+          </div>
+        </div>
+
+        <!-- Played Songs Recap -->
+        <div class="card">
+          <div class="card-header">
+            <h2>🎶 Danh sách bài hát đã nghe</h2>
+          </div>
+          <ul class="recap-list" id="recapList"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Hidden Audio Player -->
+  <audio id="audioPlayer" preload="auto"></audio>
+
+  <!-- Native Dialog: How To Play -->
+  <dialog class="modal" id="dialogHowToPlay">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>❓ Cách chơi MelodyRush</h2>
+        <button type="button" class="icon-btn" id="btnCloseHowToPlay" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="guide-step">
+          <span class="guide-num">1</span>
+          <div>
+            <strong>4 kiểu câu hỏi đa dạng trong cùng 1 ván!</strong>
+            <p>Mỗi vòng sẽ xuất hiện ngẫu nhiên (hoặc chọn riêng): <strong>Trắc nghiệm 4 đáp án</strong>, <strong>Điền từ khuyết vào lời bài hát</strong>, <strong>Tự gõ tên bài hát</strong>, và <strong>Nghe nhạc đoán tên ca sĩ</strong>.</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <span class="guide-num">2</span>
+          <div>
+            <strong>Đoán càng nhanh, điểm càng cao!</strong>
+            <p>Trả lời đúng nhận <strong>500 – 1.000 điểm</strong> tùy tốc độ. Đoán đúng liên tiếp sẽ kích hoạt <strong>Combo Streak (+100 điểm/chuỗi)</strong>! Trong chế độ Trắc nghiệm, bạn có thể bấm phím <code>1</code> <code>2</code> <code>3</code> <code>4</code> để chọn siêu nhanh.</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <span class="guide-num">3</span>
+          <div>
+            <strong>Tạo phòng chơi cùng bạn bè</strong>
+            <p>Bấm <strong>Tạo phòng chơi chung</strong> để lấy mã 6 ký tự và gửi cho bạn bè. Kết nối trực tiếp P2P — không cần đăng nhập hay cài đặt phức tạp!</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="btnGotIt">Đã hiểu, chiến thôi!</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Libraries: PeerJS for P2P rooms, Canvas Confetti for celebrations -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script src="songs_vn.js"></script>
+  <script src="songs_vn_2.js"></script>
+  <script src="songs_vn_3.js"></script>
+  <script src="songs_intl.js"></script>
+  <script src="songs_intl_2.js"></script>
+  <script src="songs.js"></script>
+  <script src="itunes.js"></script>
+  <script src="network.js"></script>
+  <script src="vfx.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
