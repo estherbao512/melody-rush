@@ -1,17 +1,28 @@
 /**
- * WebRTC P2P Multiplayer Room Manager powered by PeerJS.
- * Allows creating & joining rooms by a 6-character code with zero backend server.
+ * NAT-proof Multiplayer Room Manager over Secure WebSocket (MQTT over WSS port 443).
+ * Solves Symmetric NAT / 4G-5G CGNAT connection failures where PeerJS/WebRTC P2P
+ * blocks specific pairs of players (e.g. A <-> B) from connecting.
+ *
+ * Keeps the exact same public API as the previous RoomNetwork class:
+ *  - createRoom(code)
+ *  - joinRoom(code, playerProfile)
+ *  - broadcast(msg)
+ *  - sendToPeer(peerId, msg)
+ *  - sendToHost(msg)
+ *  - disconnect()
  */
 window.RoomNetwork = class RoomNetwork {
-  static PREFIX = 'melodyrush-v1-';
+  static BROKERS = [
+    'wss://broker.emqx.io:8084/mqtt',
+    'wss://broker.hivemq.com:8884/mqtt',
+  ];
 
   constructor(callbacks = {}) {
-    this.peer = null;
+    this.client = null;
     this.role = null; // 'host' | 'guest'
     this.roomCode = null;
     this.myId = null;
-    this.hostConn = null;
-    this.guestConns = new Map(); // peerId -> DataConnection
+    this.knownGuests = new Set();
     this.callbacks = callbacks;
   }
 
@@ -24,186 +35,261 @@ window.RoomNetwork = class RoomNetwork {
     return code;
   }
 
-  _ensurePeerLib() {
-    if (typeof window.Peer === 'undefined') {
-      throw new Error('Không thể tải thư viện kết nối PeerJS. Hãy kiểm tra kết nối mạng!');
+  static generateClientId(prefix) {
+    const rand = Math.random().toString(36).slice(2, 10);
+    return `mr_${prefix}_${Date.now().toString(36)}_${rand}`;
+  }
+
+  _topic(suffix) {
+    return `melodyrush/v2/${this.roomCode}/${suffix}`;
+  }
+
+  _ensureLib() {
+    if (typeof window.mqtt === 'undefined') {
+      throw new Error('Không thể tải thư viện kết nối phòng. Hãy kiểm tra kết nối mạng và bấm F5!');
     }
   }
 
-  createRoom(code = RoomNetwork.generateCode()) {
-    this._ensurePeerLib();
-    this.disconnect();
-
-    this.role = 'host';
-    this.roomCode = code.toUpperCase();
-    const peerId = RoomNetwork.PREFIX + this.roomCode;
-
+  _connectBroker(brokerUrl, clientId, willConfig, timeoutMs = 7000) {
     return new Promise((resolve, reject) => {
       let settled = false;
-      const peer = new window.Peer(peerId, { debug: 0 });
-      this.peer = peer;
+      const client = window.mqtt.connect(brokerUrl, {
+        clientId,
+        clean: true,
+        connectTimeout: timeoutMs,
+        reconnectPeriod: 2500,
+        keepalive: 25,
+        will: willConfig,
+      });
 
       const timer = setTimeout(() => {
         if (settled) return;
         settled = true;
-        this.disconnect();
-        reject(new Error('Hết thời gian kết nối máy chủ phòng. Thử lại nhé!'));
-      }, 12000);
+        try { client.end(true); } catch { /* ignore */ }
+        reject(new Error('Broker timeout'));
+      }, timeoutMs);
 
-      peer.on('open', (id) => {
+      client.once('connect', () => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        this.myId = id;
-        resolve({ roomCode: this.roomCode, peerId: id });
+        resolve(client);
       });
 
-      peer.on('connection', (conn) => {
-        conn.on('open', () => {
-          this.guestConns.set(conn.peer, conn);
-          this.callbacks.onGuestConnected?.(conn.peer);
-        });
-
-        conn.on('data', (msg) => {
-          this.callbacks.onMessage?.(msg, conn.peer);
-        });
-
-        conn.on('close', () => {
-          this.guestConns.delete(conn.peer);
-          this.callbacks.onGuestDisconnected?.(conn.peer);
-        });
-
-        conn.on('error', () => {
-          this.guestConns.delete(conn.peer);
-          this.callbacks.onGuestDisconnected?.(conn.peer);
-        });
-      });
-
-      peer.on('error', (err) => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          if (err.type === 'unavailable-id') {
-            reject(new Error('Mã phòng bị trùng, hãy thử tạo lại!'));
-          } else {
-            reject(new Error(`Lỗi kết nối phòng: ${err.message || err.type}`));
-          }
-        } else {
-          this.callbacks.onError?.(err);
-        }
+      client.once('error', (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { client.end(true); } catch { /* ignore */ }
+        reject(err || new Error('Broker error'));
       });
     });
   }
 
-  joinRoom(code, playerProfile) {
-    this._ensurePeerLib();
+  async _connectWithFallback(clientId, willConfig) {
+    this._ensureLib();
+    let lastErr = null;
+    for (const url of RoomNetwork.BROKERS) {
+      try {
+        return await this._connectBroker(url, clientId, willConfig, 6500);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw new Error(`Không thể kết nối máy chủ phòng (${lastErr?.message || 'mạng không ổn định'}). Thử lại nhé!`);
+  }
+
+  _publish(topic, obj) {
+    if (!this.client || !this.client.connected) return;
+    try {
+      this.client.publish(topic, JSON.stringify(obj), { qos: 0 });
+    } catch { /* ignore */ }
+  }
+
+  async createRoom(code = RoomNetwork.generateCode()) {
+    this.disconnect();
+
+    this.role = 'host';
+    this.roomCode = code.toUpperCase();
+    this.myId = RoomNetwork.generateClientId('host');
+    this.knownGuests.clear();
+
+    const willConfig = {
+      topic: this._topic('broadcast'),
+      payload: JSON.stringify({ from: this.myId, payload: { type: '__host_left' } }),
+      qos: 0,
+      retain: false,
+    };
+
+    const client = await this._connectWithFallback(this.myId, willConfig);
+    this.client = client;
+
+    await new Promise((resolve, reject) => {
+      client.subscribe(this._topic('to-host'), { qos: 0 }, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+
+    client.on('message', (_topic, rawBuf) => {
+      let envelope;
+      try {
+        envelope = JSON.parse(rawBuf.toString());
+      } catch {
+        return;
+      }
+      const fromId = envelope?.from;
+      const msg = envelope?.payload;
+      if (!fromId || !msg) return;
+
+      if (msg.type === '__ping_host') {
+        this._publish(this._topic(`to/${fromId}`), {
+          from: this.myId,
+          payload: { type: '__pong_host' },
+        });
+        return;
+      }
+
+      if (msg.type === '__guest_left') {
+        if (this.knownGuests.has(fromId)) {
+          this.knownGuests.delete(fromId);
+          this.callbacks.onGuestDisconnected?.(fromId);
+        }
+        return;
+      }
+
+      if (!this.knownGuests.has(fromId)) {
+        this.knownGuests.add(fromId);
+        this.callbacks.onGuestConnected?.(fromId);
+      }
+
+      this.callbacks.onMessage?.(msg, fromId);
+    });
+
+    return { roomCode: this.roomCode, peerId: this.myId };
+  }
+
+  async joinRoom(code, playerProfile) {
     this.disconnect();
 
     this.role = 'guest';
     this.roomCode = code.trim().toUpperCase();
-    const hostPeerId = RoomNetwork.PREFIX + this.roomCode;
+    this.myId = RoomNetwork.generateClientId('guest');
+
+    const willConfig = {
+      topic: this._topic('to-host'),
+      payload: JSON.stringify({ from: this.myId, payload: { type: '__guest_left' } }),
+      qos: 0,
+      retain: false,
+    };
+
+    const client = await this._connectWithFallback(this.myId, willConfig);
+    this.client = client;
+
+    const broadcastTopic = this._topic('broadcast');
+    const directTopic = this._topic(`to/${this.myId}`);
+
+    await new Promise((resolve, reject) => {
+      client.subscribe([broadcastTopic, directTopic], { qos: 0 }, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
 
     return new Promise((resolve, reject) => {
-      let settled = false;
-      const peer = new window.Peer(undefined, { debug: 0 });
-      this.peer = peer;
+      let handshakeDone = false;
 
       const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
+        if (handshakeDone) return;
+        handshakeDone = true;
         this.disconnect();
-        reject(new Error('Không tìm thấy phòng hoặc chủ phòng không phản hồi. Kiểm tra lại mã phòng!'));
-      }, 12000);
+        reject(new Error(`Không tìm thấy phòng "${this.roomCode}" hoặc chủ phòng đã thoát. Kiểm tra lại mã phòng nhé!`));
+      }, 8500);
 
-      peer.on('open', (id) => {
-        this.myId = id;
-        const conn = peer.connect(hostPeerId, { reliable: true });
-        this.hostConn = conn;
-
-        conn.on('open', () => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          conn.send({ type: 'join', player: playerProfile });
-          resolve({ roomCode: this.roomCode, peerId: id });
-        });
-
-        conn.on('data', (msg) => {
-          this.callbacks.onMessage?.(msg, hostPeerId);
-        });
-
-        conn.on('close', () => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            reject(new Error('Kết nối tới phòng bị đóng.'));
-          } else {
-            this.callbacks.onHostDisconnected?.();
-          }
-        });
-
-        conn.on('error', () => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            reject(new Error('Không thể kết nối tới chủ phòng.'));
-          } else {
-            this.callbacks.onHostDisconnected?.();
-          }
-        });
-      });
-
-      peer.on('error', (err) => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          if (err.type === 'peer-unavailable') {
-            reject(new Error(`Không tìm thấy phòng "${this.roomCode}". Kiểm tra lại mã phòng nhé!`));
-          } else {
-            reject(new Error(`Lỗi kết nối: ${err.message || err.type}`));
-          }
-        } else {
-          this.callbacks.onError?.(err);
+      client.on('message', (_topic, rawBuf) => {
+        let envelope;
+        try {
+          envelope = JSON.parse(rawBuf.toString());
+        } catch {
+          return;
         }
+        const fromId = envelope?.from;
+        const msg = envelope?.payload;
+        if (!msg) return;
+
+        if (msg.type === '__host_left') {
+          if (handshakeDone) {
+            this.callbacks.onHostDisconnected?.();
+          }
+          return;
+        }
+
+        if (!handshakeDone && msg.type === '__pong_host') {
+          handshakeDone = true;
+          clearTimeout(timer);
+          resolve({ roomCode: this.roomCode, peerId: this.myId });
+          // Send join profile right after caller enters lobby state
+          setTimeout(() => {
+            this._publish(this._topic('to-host'), {
+              from: this.myId,
+              payload: { type: 'join', player: playerProfile },
+            });
+          }, 80);
+          return;
+        }
+
+        if (msg.type === '__pong_host') return;
+        this.callbacks.onMessage?.(msg, fromId || 'host');
       });
+
+      // Ping host first (and retry once after 2.5s if packet dropped)
+      const sendPing = () => {
+        if (!handshakeDone) {
+          this._publish(this._topic('to-host'), {
+            from: this.myId,
+            payload: { type: '__ping_host' },
+          });
+        }
+      };
+      sendPing();
+      setTimeout(sendPing, 2500);
     });
   }
 
   broadcast(msg) {
     if (this.role !== 'host') return;
-    for (const conn of this.guestConns.values()) {
-      if (conn.open) {
-        try { conn.send(msg); } catch { /* ignore closed channel */ }
-      }
-    }
+    this._publish(this._topic('broadcast'), { from: this.myId, payload: msg });
   }
 
   sendToPeer(peerId, msg) {
-    const conn = this.guestConns.get(peerId);
-    if (conn && conn.open) {
-      try { conn.send(msg); } catch { /* ignore */ }
-    }
+    if (this.role !== 'host' || !peerId) return;
+    this._publish(this._topic(`to/${peerId}`), { from: this.myId, payload: msg });
   }
 
   sendToHost(msg) {
-    if (this.role === 'guest' && this.hostConn && this.hostConn.open) {
-      try { this.hostConn.send(msg); } catch { /* ignore */ }
-    }
+    if (this.role !== 'guest') return;
+    this._publish(this._topic('to-host'), { from: this.myId, payload: msg });
   }
 
   disconnect() {
-    for (const conn of this.guestConns.values()) {
-      try { conn.close(); } catch { /* ignore */ }
+    if (this.client) {
+      try {
+        if (this.role === 'host' && this.roomCode) {
+          this._publish(this._topic('broadcast'), {
+            from: this.myId,
+            payload: { type: '__host_left' },
+          });
+        } else if (this.role === 'guest' && this.roomCode) {
+          this._publish(this._topic('to-host'), {
+            from: this.myId,
+            payload: { type: '__guest_left' },
+          });
+        }
+        this.client.end(true);
+      } catch { /* ignore */ }
+      this.client = null;
     }
-    this.guestConns.clear();
-    if (this.hostConn) {
-      try { this.hostConn.close(); } catch { /* ignore */ }
-      this.hostConn = null;
-    }
-    if (this.peer) {
-      try { this.peer.destroy(); } catch { /* ignore */ }
-      this.peer = null;
-    }
+    this.knownGuests.clear();
     this.role = null;
     this.roomCode = null;
     this.myId = null;
